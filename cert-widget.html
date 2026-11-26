@@ -17,6 +17,7 @@
     --accent: #f2b705;
     --blue: #2f5d8a;
     --done: #a3a7ab;
+    --ok: #4f9d69;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -27,6 +28,7 @@
       --card: #25282c;
       --blue: #6fa3d6;
       --done: #6b6f74;
+      --ok: #6cc08a;
     }
   }
   * { box-sizing: border-box; }
@@ -62,7 +64,8 @@
 
   /* checklist */
   ul { list-style: none; margin: 12px 0 0; padding: 0; }
-  li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+  li { padding: 9px 2px; border-bottom: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 10px; }
   li:last-child { border-bottom: 0; }
   input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 20px; height: 20px; margin: 0; border: 2px solid var(--muted); border-radius: 4px; cursor: pointer; flex: none; display: grid; place-content: center; }
   input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
@@ -74,6 +77,22 @@
   .del:hover { color: var(--ink); background: var(--track); }
   .empty { font-size: 13px; color: var(--muted); padding: 8px 2px; }
 
+  .mbar { height: 6px; background: var(--track); border-radius: 3px; margin: 7px 0 0 30px; overflow: hidden; }
+  .mbar > i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
+  .mbar.full > i { background: var(--ok); }
+  .subs { margin: 6px 0 0 30px; }
+  .sub-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  .sub-row input[type=checkbox] { width: 16px; height: 16px; }
+  .sub-row input[type=checkbox]:checked::after { width: 4px; height: 8px; }
+  .sub-row label { flex: 1; font-size: 13px; cursor: pointer; word-break: keep-all; }
+  .sub-row.done label { color: var(--done); text-decoration: line-through; }
+  .cnt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .mini { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 4px; padding: 4px 6px; cursor: pointer; white-space: nowrap; }
+  .mini:hover { color: var(--ink); background: var(--track); }
+  .sub-add { display: flex; gap: 6px; margin: 4px 0 0; }
+  .add-sub { margin-top: 2px; padding-left: 0; }
+  .sub-add input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+
   .add { display: flex; gap: 8px; margin-top: 12px; }
   .add input, .dates input { font: inherit; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
   .add input { flex: 1; min-width: 0; }
@@ -84,7 +103,7 @@
   .dates { display: grid; grid-template-columns: auto 1fr; gap: 8px 10px; align-items: center; margin-top: 8px; }
   .dates input { width: 100%; color-scheme: light dark; }
 
-  @media (prefers-reduced-motion: reduce) { .fill { transition: none; } .live { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .fill, .mbar > i { transition: none; } .live { animation: none; } }
 </style>
 </head>
 <body>
@@ -151,10 +170,62 @@
 
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
+  // 세부 할일 기본값 (기존 항목에 처음 한 번만 채워짐)
+  var study = ["개념 읽기", "요약 정리", "기출 풀이", "오답 정리"];
+  var subDefaults = {
+    "응시 요건 학점 채우기": ["이번 학기 수강 신청", "과제 제출", "시험 응시", "학점 현황 확인"],
+    "건축계획학 1회독": study,
+    "건축시공학 1회독": study,
+    "건축구조학 1회독": study,
+    "건축설비 1회독": study,
+    "건축관계법규 1회독": study,
+    "건축기사 필기 합격": ["원서 접수", "시험 응시", "합격 확인"],
+    "건축기사 실기 합격": ["실기 교재 정하기", "기출 풀이", "원서 접수", "시험 응시"]
+  };
+  if (!state.nextId) state.nextId = 1000;
+  state.items.forEach(function (it) {
+    if (!Array.isArray(it.subs)) {
+      var d = subDefaults[it.text];
+      it.subs = d ? d.map(function (t) { return { id: state.nextId++, text: t, done: !!it.done }; }) : [];
+    }
+  });
+  save();
+
+  var addingFor = null;
+
   var $ = function (id) { return document.getElementById(id); };
 
   function parse(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
   var DAY = 86400000;
+
+  function itemDone(it) { return it.subs.length ? it.subs.every(function (s) { return s.done; }) : it.done; }
+
+  function mkCheck(id, checked, onChange) {
+    var cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = checked; cb.id = id;
+    cb.addEventListener("change", function () { onChange(cb.checked); });
+    return cb;
+  }
+  function mkLabel(forId, text) {
+    var lb = document.createElement("label");
+    lb.htmlFor = forId; lb.textContent = text;
+    return lb;
+  }
+  function mkDel(text, onClick) {
+    var del = document.createElement("button");
+    del.className = "del"; del.type = "button"; del.textContent = "\u00d7";
+    del.setAttribute("aria-label", text + " 삭제");
+    del.addEventListener("click", onClick);
+    return del;
+  }
+
+  function addSub(it, text) {
+    text = text.trim();
+    if (!text) return;
+    it.subs.push({ id: state.nextId++, text: text, done: false });
+    it.open = true;
+    save(); render();
+  }
 
   function renderList() {
     var ul = $("list");
@@ -166,27 +237,104 @@
       ul.appendChild(e);
     }
     state.items.forEach(function (it) {
+      var hasSubs = it.subs.length > 0;
+      var done = itemDone(it);
       var li = document.createElement("li");
-      if (it.done) li.className = "done";
-      var cb = document.createElement("input");
-      cb.type = "checkbox"; cb.checked = it.done; cb.id = "i" + it.id;
-      cb.addEventListener("change", function () { it.done = cb.checked; save(); render(); });
-      var lb = document.createElement("label");
-      lb.htmlFor = cb.id; lb.textContent = it.text;
-      var del = document.createElement("button");
-      del.className = "del"; del.type = "button"; del.textContent = "×"; del.setAttribute("aria-label", it.text + " 삭제");
-      del.addEventListener("click", function () {
-        state.items = state.items.filter(function (x) { return x.id !== it.id; });
+      if (done) li.className = "done";
+
+      var row = document.createElement("div");
+      row.className = "row";
+      row.appendChild(mkCheck("i" + it.id, done, function (v) {
+        if (hasSubs) it.subs.forEach(function (s) { s.done = v; }); else it.done = v;
         save(); render();
-      });
-      li.appendChild(cb); li.appendChild(lb); li.appendChild(del);
+      }));
+      row.appendChild(mkLabel("i" + it.id, it.text));
+      {
+        var cnt = document.createElement("button");
+        cnt.type = "button";
+        cnt.className = "mini cnt";
+        cnt.textContent = (it.open ? "\u25be " : "\u25b8 ") + (hasSubs ? it.subs.filter(function (s) { return s.done; }).length + "/" + it.subs.length : "세부");
+        cnt.setAttribute("aria-expanded", it.open ? "true" : "false");
+        cnt.setAttribute("aria-label", it.text + " 세부 할일 " + (it.open ? "접기" : "펼치기"));
+        cnt.addEventListener("click", function () {
+          it.open = !it.open;
+          if (!it.open && addingFor === it.id) addingFor = null;
+          save(); renderList();
+        });
+        row.appendChild(cnt);
+      }
+      row.appendChild(mkDel(it.text, function () {
+        state.items = state.items.filter(function (x) { return x.id !== it.id; });
+        if (addingFor === it.id) addingFor = null;
+        save(); render();
+      }));
+      li.appendChild(row);
+
+      var frac = hasSubs ? it.subs.filter(function (s) { return s.done; }).length / it.subs.length : (it.done ? 1 : 0);
+      var mb = document.createElement("div");
+      mb.className = "mbar" + (frac === 1 ? " full" : "");
+      mb.setAttribute("aria-hidden", "true");
+      var mi = document.createElement("i");
+      mi.style.width = Math.round(frac * 100) + "%";
+      mb.appendChild(mi);
+      li.appendChild(mb);
+
+      if (it.open) {
+        var subs = document.createElement("div");
+        subs.className = "subs";
+        it.subs.forEach(function (s) {
+          var sr = document.createElement("div");
+          sr.className = "sub-row" + (s.done ? " done" : "");
+          sr.appendChild(mkCheck("s" + s.id, s.done, function (v) { s.done = v; save(); render(); }));
+          sr.appendChild(mkLabel("s" + s.id, s.text));
+          sr.appendChild(mkDel(s.text, function () {
+            it.subs = it.subs.filter(function (x) { return x.id !== s.id; });
+            if (!it.subs.length) it.done = false;
+            save(); render();
+          }));
+          subs.appendChild(sr);
+        });
+
+        if (addingFor === it.id) {
+          var box = document.createElement("div");
+          box.className = "sub-add";
+          var inp = document.createElement("input");
+          inp.type = "text"; inp.id = "subIn"; inp.maxLength = 60; inp.placeholder = "세부 할일 입력 후 Enter";
+          var ok = document.createElement("button");
+          ok.type = "button"; ok.className = "mini"; ok.textContent = "추가";
+          ok.addEventListener("click", function () { addSub(it, inp.value); });
+          inp.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter") addSub(it, inp.value);
+            if (ev.key === "Escape") { addingFor = null; renderList(); }
+          });
+          box.appendChild(inp); box.appendChild(ok);
+          subs.appendChild(box);
+        } else {
+          var plus = document.createElement("button");
+          plus.className = "mini add-sub"; plus.type = "button"; plus.textContent = "+ 세부 할일 추가";
+          plus.setAttribute("aria-label", it.text + " 세부 할일 추가");
+          plus.addEventListener("click", function () { addingFor = it.id; renderList(); });
+          subs.appendChild(plus);
+        }
+        li.appendChild(subs);
+      }
       ul.appendChild(li);
     });
+    var focusEl = $("subIn");
+    if (focusEl) focusEl.focus();
   }
 
   function renderProgress() {
-    var total = state.items.length;
-    var done = state.items.filter(function (x) { return x.done; }).length;
+    var total = 0, done = 0;
+    state.items.forEach(function (it) {
+      if (it.subs.length) {
+        total += it.subs.length;
+        done += it.subs.filter(function (s) { return s.done; }).length;
+      } else {
+        total++;
+        if (it.done) done++;
+      }
+    });
     var pct = total ? Math.round(done / total * 100) : 0;
     $("checkPct").textContent = pct + "%";
     $("checkCount").textContent = done + " / " + total + " 완료";
@@ -226,7 +374,7 @@
   function addItem() {
     var v = $("newItem").value.trim();
     if (!v) return;
-    state.items.push({ id: state.nextId++, text: v, done: false });
+    state.items.push({ id: state.nextId++, text: v, done: false, subs: [], open: false });
     $("newItem").value = "";
     save(); render();
   }
