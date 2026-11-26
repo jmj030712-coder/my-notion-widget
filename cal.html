@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>루틴 달력</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --surface: #f7f7f5;
+    --line: #e6e6e3;
+    --text: #2f2f2d;
+    --muted: #8a8a85;
+    --today: #2f2f2d;
+    --today-text: #ffffff;
+    --sun: #d9534f;
+    --sat: #3b7dd8;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #191919;
+      --surface: #232323;
+      --line: #333331;
+      --text: #ececea;
+      --muted: #9a9a95;
+      --today: #ececea;
+      --today-text: #191919;
+      --sun: #ff7b72;
+      --sat: #6aa6ff;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #191919; --surface: #232323; --line: #333331; --text: #ececea;
+    --muted: #9a9a95; --today: #ececea; --today-text: #191919;
+    --sun: #ff7b72; --sat: #6aa6ff; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    padding: 14px;
+    max-width: 640px;
+    margin: 0 auto;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--sat); outline-offset: 2px;
+  }
+
+  .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .head h1 { font-size: 20px; margin: 0; font-weight: 700; letter-spacing: -0.02em; }
+  .nav { display: flex; gap: 4px; }
+  .nav button {
+    border: 1px solid var(--line); background: var(--bg); border-radius: 6px;
+    height: 30px; min-width: 30px; padding: 0 10px;
+  }
+  .nav button:hover { background: var(--surface); }
+
+  .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+  .dow { text-align: center; color: var(--muted); font-size: 12px; padding: 4px 0; }
+  .dow:first-child { color: var(--sun); }
+  .dow:last-child { color: var(--sat); }
+
+  .cell {
+    position: relative; aspect-ratio: 1 / 1.05; min-height: 52px;
+    border: 1px solid transparent; border-radius: 8px; background: transparent;
+    padding: 4px 3px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+  }
+  .cell:hover { background: var(--surface); }
+  .cell.out { opacity: 0.35; }
+  .cell.sel { border-color: var(--text); background: var(--surface); }
+  .num {
+    width: 24px; height: 24px; line-height: 24px; border-radius: 50%;
+    font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  .cell.sun .num { color: var(--sun); }
+  .cell.sat .num { color: var(--sat); }
+  .cell.today .num { background: var(--today); color: var(--today-text); font-weight: 700; }
+  .dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; max-width: 100%; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--c); background: transparent; }
+  .dot.on { background: var(--c); }
+  .cell.perfect::after {
+    content: ""; position: absolute; top: 5px; right: 5px; width: 6px; height: 6px;
+    border-radius: 50%; background: #3fa66a;
+  }
+
+  .stats { margin-top: 14px; display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+  .stat { padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  .stat .top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .stat b { font-size: 13px; }
+  .stat .pct { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .stat .bar { margin: 8px 0 0; }
+  .stat.wk .bar i { background: var(--sat); }
+  @media (max-width: 420px) { .stats { grid-template-columns: 1fr; } }
+
+  .panel { margin-top: 14px; padding: 12px; background: var(--surface); border-radius: 10px; }
+  .panel h2 { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: baseline; }
+  .panel h2 span { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .bar { height: 5px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 8px; }
+  .bar i { display: block; height: 100%; background: #3fa66a; width: 0; transition: width .25s; }
+  .item {
+    display: flex; align-items: center; gap: 10px; padding: 8px 4px;
+    border-radius: 6px; cursor: pointer; user-select: none;
+  }
+  .item:hover { background: var(--bg); }
+  .item input { position: absolute; opacity: 0; pointer-events: none; }
+  .box {
+    width: 18px; height: 18px; border-radius: 5px; border: 2px solid var(--c);
+    display: grid; place-items: center; flex: none;
+  }
+  .item input:checked + .box { background: var(--c); }
+  .item input:checked + .box::after {
+    content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0;
+    transform: rotate(45deg) translate(-1px, -1px);
+  }
+  .item input:focus-visible + .box { outline: 2px solid var(--sat); outline-offset: 2px; }
+  .item input:checked ~ .name { color: var(--muted); text-decoration: line-through; }
+  .empty { color: var(--muted); padding: 8px 4px; }
+
+  details { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; }
+  summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+  details[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+  .rlist { list-style: none; margin: 0 0 12px; padding: 0; }
+  .rlist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  .rlist .sw { width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex: none; }
+  .rlist .nm { flex: 1; }
+  .rlist .dy { color: var(--muted); font-size: 12px; }
+  .rlist button, .btn {
+    border: 1px solid var(--line); background: var(--bg); border-radius: 6px; padding: 4px 10px;
+  }
+  .rlist button:hover, .btn:hover { background: var(--surface); }
+  .form { display: grid; gap: 10px; padding-bottom: 12px; }
+  .form input[type=text] {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .row > label.lb { color: var(--muted); font-size: 12px; width: 40px; }
+  .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; background: var(--c); padding: 0; }
+  .swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
+  .day { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); padding: 0; font-size: 12px; }
+  .day.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; padding: 8px 12px; border-radius: 6px; }
+  .primary:hover { background: var(--text); opacity: .88; }
+  textarea {
+    width: 100%; height: 90px; border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+    background: var(--bg); color: var(--text); font: 12px/1.4 ui-monospace, Menlo, monospace; resize: vertical;
+  }
+  .hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+  .warn { color: var(--sun); font-size: 12px; margin: 6px 0 10px; display: none; }
+
+  @media (max-width: 420px) {
+    body { padding: 8px; }
+    .cell { min-height: 46px; padding: 3px 1px; }
+    .dot { width: 5px; height: 5px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+</head>
+<body>
+
+<div class="head">
+  <h1 id="title"></h1>
+  <div class="nav">
+    <button id="prev" aria-label="이전 달">‹</button>
+    <button id="todayBtn">오늘</button>
+    <button id="next" aria-label="다음 달">›</button>
+  </div>
+</div>
+
+<div class="grid" id="dowRow"></div>
+<div class="grid" id="days"></div>
+
+<section class="stats" aria-label="진행률">
+  <div class="stat wk">
+    <div class="top"><b>주간 진행률</b><span class="pct" id="wPct">0%</span></div>
+    <div class="bar"><i id="wBar"></i></div>
+    <div class="sub" id="wSub"></div>
+  </div>
+  <div class="stat mo">
+    <div class="top"><b>월간 진행률</b><span class="pct" id="mPct">0%</span></div>
+    <div class="bar"><i id="mBar"></i></div>
+    <div class="sub" id="mSub"></div>
+  </div>
+</section>
+
+<section class="panel" aria-live="polite">
+  <h2><b id="pTitle"></b><span id="pCount"></span></h2>
+  <div class="bar"><i id="pBar"></i></div>
+  <div id="pList"></div>
+</section>
+
+<details>
+  <summary>루틴 관리</summary>
+  <ul class="rlist" id="rList"></ul>
+  <div class="form">
+    <input type="text" id="rName" placeholder="새 루틴 이름 (예: 운동 30분)" maxlength="30">
+    <div class="row"><label class="lb">색상</label><span id="swatches" class="row"></span></div>
+    <div class="row"><label class="lb">요일</label><span id="dayBtns" class="row"></span></div>
+    <button class="primary" id="addBtn">루틴 추가</button>
+  </div>
+</details>
+
+<details>
+  <summary>백업 / 복원</summary>
+  <p class="hint">노션 임베드에서는 기록이 저장되지 않을 수 있어요. 아래 내용을 복사해 두었다가 필요할 때 붙여넣어 복원하세요.</p>
+  <div class="form">
+    <textarea id="bk" spellcheck="false" aria-label="백업 데이터"></textarea>
+    <div class="row">
+      <button class="btn" id="bkOut">현재 기록 불러오기</button>
+      <button class="btn" id="bkIn">이 내용으로 복원</button>
+    </div>
+    <p class="warn" id="bkErr">올바른 백업 형식이 아니에요.</p>
+  </div>
+</details>
+
+<script>
+(function () {
+  var KEY = "routine-calendar-v1";
+  var COLORS = ["#e5645c", "#e8a03a", "#c9b21f", "#3fa66a", "#3b9fb8", "#3b7dd8", "#8a63d2", "#d6609c"];
+  var DOW = ["일", "월", "화", "수", "목", "금", "토"];
+  var state = { routines: [], done: {} };
+  var memoryOnly = null;
+
+  function uid() { return "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+  function key(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p && Array.isArray(p.routines) && p.done) { state = p; return; }
+      }
+    } catch (e) {}
+    state = {
+      routines: [
+        { id: uid(), name: "기상", color: COLORS[1], days: [0, 1, 2, 3, 4, 5, 6] },
+        { id: uid(), name: "운동", color: COLORS[3], days: [1, 2, 3, 4, 5] },
+        { id: uid(), name: "독서", color: COLORS[5], days: [0, 1, 2, 3, 4, 5, 6] }
+      ],
+      done: {}
+    };
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function scheduled(date) {
+    var w = date.getDay();
+    return state.routines.filter(function (r) { return r.days.indexOf(w) !== -1; });
+  }
+  function doneIds(date) { return state.done[key(date)] || []; }
+  function isDone(date, id) { return doneIds(date).indexOf(id) !== -1; }
+
+  var today = new Date(); today.setHours(0, 0, 0, 0);
+  var view = new Date(today.getFullYear(), today.getMonth(), 1);
+  var sel = new Date(today);
+
+  var el = function (id) { return document.getElementById(id); };
+
+  function renderCalendar() {
+    el("title").textContent = view.getFullYear() + "년 " + (view.getMonth() + 1) + "월";
+    var wrap = el("days");
+    wrap.innerHTML = "";
+    var first = new Date(view.getFullYear(), view.getMonth(), 1);
+    var start = new Date(first); start.setDate(1 - first.getDay());
+    var weeks = Math.ceil((first.getDay() + new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate()) / 7);
+    for (var i = 0; i < weeks * 7; i++) {
+      var d = new Date(start); d.setDate(start.getDate() + i);
+      var sch = scheduled(d);
+      var ds = doneIds(d);
+      var doneCount = sch.filter(function (r) { return ds.indexOf(r.id) !== -1; }).length;
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "cell" +
+        (d.getMonth() !== view.getMonth() ? " out" : "") +
+        (key(d) === key(today) ? " today" : "") +
+        (key(d) === key(sel) ? " sel" : "") +
+        (d.getDay() === 0 ? " sun" : d.getDay() === 6 ? " sat" : "") +
+        (sch.length && doneCount === sch.length ? " perfect" : "");
+      b.setAttribute("aria-label", (d.getMonth() + 1) + "월 " + d.getDate() + "일, 루틴 " + doneCount + "/" + sch.length + " 완료");
+      var dots = sch.map(function (r) {
+        return '<i class="dot' + (ds.indexOf(r.id) !== -1 ? " on" : "") + '" style="--c:' + r.color + '"></i>';
+      }).join("");
+      b.innerHTML = '<span class="num">' + d.getDate() + '</span><span class="dots">' + dots + "</span>";
+      (function (dd) {
+        b.addEventListener("click", function () {
+          sel = new Date(dd);
+          if (dd.getMonth() !== view.getMonth()) view = new Date(dd.getFullYear(), dd.getMonth(), 1);
+          render();
+        });
+      })(d);
+      wrap.appendChild(b);
+    }
+  }
+
+  function renderPanel() {
+    var sch = scheduled(sel);
+    var ds = doneIds(sel);
+    var n = sch.filter(function (r) { return ds.indexOf(r.id) !== -1; }).length;
+    el("pTitle").textContent = (sel.getMonth() + 1) + "월 " + sel.getDate() + "일 " + DOW[sel.getDay()] + "요일";
+    el("pCount").textContent = sch.length ? n + " / " + sch.length + " 완료" : "";
+    el("pBar").style.width = sch.length ? (n / sch.length * 100) + "%" : "0";
+    var list = el("pList");
+    list.innerHTML = "";
+    if (!sch.length) {
+      list.innerHTML = '<div class="empty">이 요일에 예정된 루틴이 없어요. 아래 "루틴 관리"에서 추가해 보세요.</div>';
+      return;
+    }
+    sch.forEach(function (r) {
+      var lab = document.createElement("label");
+      lab.className = "item";
+      lab.style.setProperty("--c", r.color);
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = ds.indexOf(r.id) !== -1;
+      var box = document.createElement("span"); box.className = "box";
+      var nm = document.createElement("span"); nm.className = "name"; nm.textContent = r.name;
+      lab.appendChild(cb); lab.appendChild(box); lab.appendChild(nm);
+      cb.addEventListener("change", function () {
+        var k = key(sel);
+        var arr = state.done[k] || [];
+        if (cb.checked) { if (arr.indexOf(r.id) === -1) arr.push(r.id); }
+        else arr = arr.filter(function (x) { return x !== r.id; });
+        if (arr.length) state.done[k] = arr; else delete state.done[k];
+        save(); render();
+      });
+      list.appendChild(lab);
+    });
+  }
+
+  function renderRoutines() {
+    var ul = el("rList");
+    ul.innerHTML = "";
+    if (!state.routines.length) {
+      ul.innerHTML = '<li class="empty">등록된 루틴이 없어요.</li>';
+      return;
+    }
+    state.routines.forEach(function (r) {
+      var li = document.createElement("li");
+      li.style.setProperty("--c", r.color);
+      var days = r.days.length === 7 ? "매일" : r.days.slice().sort().map(function (x) { return DOW[x]; }).join("");
+      li.innerHTML = '<span class="sw"></span><span class="nm"></span><span class="dy">' + days + '</span>';
+      li.querySelector(".nm").textContent = r.name;
+      var del = document.createElement("button");
+      del.type = "button"; del.textContent = "삭제";
+      del.addEventListener("click", function () {
+        if (!confirm("'" + r.name + "' 루틴을 삭제할까요? 지난 기록도 함께 사라져요.")) return;
+        state.routines = state.routines.filter(function (x) { return x.id !== r.id; });
+        Object.keys(state.done).forEach(function (k) {
+          state.done[k] = state.done[k].filter(function (x) { return x !== r.id; });
+          if (!state.done[k].length) delete state.done[k];
+        });
+        save(); render();
+      });
+      li.appendChild(del);
+      ul.appendChild(li);
+    });
+  }
+
+  function rangeStat(from, to) {
+    var total = 0, done = 0;
+    for (var d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) {
+      var sch = scheduled(d);
+      var ds = doneIds(d);
+      total += sch.length;
+      done += sch.filter(function (r) { return ds.indexOf(r.id) !== -1; }).length;
+    }
+    return { total: total, done: done, pct: total ? Math.round(done / total * 100) : 0 };
+  }
+  function setStat(p, s, sub) {
+    el(p + "Pct").textContent = s.pct + "%";
+    el(p + "Bar").style.width = s.pct + "%";
+    el(p + "Sub").textContent = sub + " · " + s.done + " / " + s.total;
+  }
+  function renderStats() {
+    var ws = new Date(sel); ws.setDate(sel.getDate() - sel.getDay());
+    var we = new Date(ws); we.setDate(ws.getDate() + 6);
+    setStat("w", rangeStat(ws, we),
+      (ws.getMonth() + 1) + "/" + ws.getDate() + " ~ " + (we.getMonth() + 1) + "/" + we.getDate());
+    var ms = new Date(view.getFullYear(), view.getMonth(), 1);
+    var me = new Date(view.getFullYear(), view.getMonth() + 1, 0);
+    setStat("m", rangeStat(ms, me), (view.getMonth() + 1) + "월 전체");
+  }
+
+  function render() { renderCalendar(); renderStats(); renderPanel(); renderRoutines(); }
+
+  // header
+  el("dowRow").innerHTML = DOW.map(function (d) { return '<div class="dow">' + d + "</div>"; }).join("");
+  el("prev").addEventListener("click", function () { view = new Date(view.getFullYear(), view.getMonth() - 1, 1); render(); });
+  el("next").addEventListener("click", function () { view = new Date(view.getFullYear(), view.getMonth() + 1, 1); render(); });
+  el("todayBtn").addEventListener("click", function () {
+    sel = new Date(today); view = new Date(today.getFullYear(), today.getMonth(), 1); render();
+  });
+
+  // add form
+  var newColor = COLORS[0];
+  var newDays = [0, 1, 2, 3, 4, 5, 6];
+  function renderForm() {
+    el("swatches").innerHTML = "";
+    COLORS.forEach(function (c) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "swatch" + (c === newColor ? " on" : "");
+      b.style.setProperty("--c", c); b.setAttribute("aria-label", "색상 " + c);
+      b.addEventListener("click", function () { newColor = c; renderForm(); });
+      el("swatches").appendChild(b);
+    });
+    el("dayBtns").innerHTML = "";
+    DOW.forEach(function (d, i) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "day" + (newDays.indexOf(i) !== -1 ? " on" : "");
+      b.textContent = d;
+      b.addEventListener("click", function () {
+        var p = newDays.indexOf(i);
+        if (p === -1) newDays.push(i); else newDays.splice(p, 1);
+        renderForm();
+      });
+      el("dayBtns").appendChild(b);
+    });
+  }
+  function addRoutine() {
+    var name = el("rName").value.trim();
+    if (!name) { el("rName").focus(); return; }
+    if (!newDays.length) return;
+    state.routines.push({ id: uid(), name: name, color: newColor, days: newDays.slice() });
+    el("rName").value = "";
+    save(); render();
+  }
+  el("addBtn").addEventListener("click", addRoutine);
+  el("rName").addEventListener("keydown", function (e) { if (e.key === "Enter") addRoutine(); });
+
+  // backup
+  el("bkOut").addEventListener("click", function () {
+    el("bk").value = JSON.stringify(state);
+    el("bkErr").style.display = "none";
+    el("bk").select();
+  });
+  el("bkIn").addEventListener("click", function () {
+    try {
+      var p = JSON.parse(el("bk").value);
+      if (!p || !Array.isArray(p.routines) || typeof p.done !== "object") throw 0;
+      state = p; save(); render();
+      el("bkErr").style.display = "none";
+    } catch (e) { el("bkErr").style.display = "block"; }
+  });
+
+  load();
+  renderForm();
+  render();
+})();
+</script>
+</body>
+</html>
