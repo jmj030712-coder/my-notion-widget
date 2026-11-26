@@ -77,10 +77,10 @@
   .del:hover { color: var(--ink); background: var(--track); }
   .empty { font-size: 13px; color: var(--muted); padding: 8px 2px; }
 
-  .mbar { height: 6px; background: var(--track); border-radius: 3px; margin: 7px 0 0 30px; overflow: hidden; }
+  .mbar { height: 6px; background: var(--track); border-radius: 3px; margin: 7px 0 0 26px; overflow: hidden; }
   .mbar > i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
   .mbar.full > i { background: var(--ok); }
-  .subs { margin: 6px 0 0 30px; }
+  .subs { margin: 6px 0 0 26px; }
   .sub-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
   .sub-row input[type=checkbox] { width: 16px; height: 16px; }
   .sub-row input[type=checkbox]:checked::after { width: 4px; height: 8px; }
@@ -89,9 +89,15 @@
   .cnt { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .mini { font: inherit; font-size: 12px; color: var(--muted); background: none; border: 0; border-radius: 4px; padding: 4px 6px; cursor: pointer; white-space: nowrap; }
   .mini:hover { color: var(--ink); background: var(--track); }
-  .sub-add { display: flex; gap: 6px; margin: 4px 0 0; }
-  .add-sub { margin-top: 2px; padding-left: 0; }
+  .sub-add { display: flex; gap: 6px; margin: 4px 0 0 24px; }
+  .add-sub { margin: 2px 0 0 24px; padding-left: 0; }
   .sub-add input { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+
+  .grip { flex: none; position: relative; width: 16px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; cursor: grab; touch-action: none; }
+  .grip::before { content: ""; position: absolute; left: 50%; top: 50%; width: 8px; height: 15px; transform: translate(-50%, -50%); background-image: radial-gradient(circle, var(--muted) 1.2px, transparent 1.5px); background-size: 4px 5px; }
+  .grip:hover { background: var(--track); }
+  .dragging { position: relative; z-index: 2; background: var(--track); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+  .is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 
   .add { display: flex; gap: 8px; margin-top: 12px; }
   .add input, .dates input { font: inherit; font-size: 14px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
@@ -200,6 +206,72 @@
 
   function itemDone(it) { return it.subs.length ? it.subs.every(function (s) { return s.done; }) : it.done; }
 
+  var gripFocus = null;
+
+  function stepIn(arr, id, d) {
+    var i = -1;
+    arr.forEach(function (x, n) { if (x.id === id) i = n; });
+    var j = i + d;
+    if (i < 0 || j < 0 || j >= arr.length) return false;
+    var t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+    return true;
+  }
+  function byIds(arr, ids) {
+    return ids.map(function (id) { return arr.filter(function (x) { return x.id === id; })[0]; }).filter(Boolean);
+  }
+
+  function startDrag(ev, handle, el, container, sel, reorder) {
+    ev.preventDefault();
+    el.classList.add("dragging");
+    document.documentElement.classList.add("is-dragging");
+    function onMove(e) {
+      if (e.clientY < 40) window.scrollBy(0, -14);
+      else if (e.clientY > window.innerHeight - 40) window.scrollBy(0, 14);
+      var sibs = Array.prototype.filter.call(container.children, function (c) { return c !== el && c.matches(sel); });
+      var target = null;
+      for (var i = 0; i < sibs.length; i++) {
+        var r = sibs[i].getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) { target = sibs[i]; break; }
+      }
+      if (target) {
+        if (el.nextElementSibling !== target) container.insertBefore(el, target);
+      } else if (sibs.length) {
+        var last = sibs[sibs.length - 1];
+        if (last.nextElementSibling !== el) last.after(el);
+      }
+    }
+    function end() {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      el.classList.remove("dragging");
+      document.documentElement.classList.remove("is-dragging");
+      var ids = Array.prototype.filter.call(container.children, function (c) { return c.matches(sel); })
+        .map(function (c) { return Number(c.getAttribute("data-id")); });
+      reorder(ids);
+    }
+    // 드래그 중 요소가 DOM에서 옮겨지면 포인터 캡처가 풀리므로 document에서 이벤트를 받는다
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+  }
+
+  function mkGrip(key, text, el, container, sel, reorder, step) {
+    var g = document.createElement("button");
+    g.type = "button"; g.className = "grip";
+    g.setAttribute("data-grip", key);
+    g.setAttribute("aria-label", text + " 순서 이동 (드래그 또는 위·아래 방향키)");
+    g.addEventListener("pointerdown", function (ev) {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      startDrag(ev, g, el, container, sel, reorder);
+    });
+    g.addEventListener("keydown", function (ev) {
+      if (ev.key === "ArrowUp") { ev.preventDefault(); step(-1); }
+      else if (ev.key === "ArrowDown") { ev.preventDefault(); step(1); }
+    });
+    return g;
+  }
+
   function mkCheck(id, checked, onChange) {
     var cb = document.createElement("input");
     cb.type = "checkbox"; cb.checked = checked; cb.id = id;
@@ -240,10 +312,14 @@
       var hasSubs = it.subs.length > 0;
       var done = itemDone(it);
       var li = document.createElement("li");
+      li.setAttribute("data-id", it.id);
       if (done) li.className = "done";
 
       var row = document.createElement("div");
       row.className = "row";
+      row.appendChild(mkGrip("i" + it.id, it.text, li, ul, "li",
+        function (ids) { state.items = byIds(state.items, ids); save(); renderList(); },
+        function (d) { if (stepIn(state.items, it.id, d)) { gripFocus = "i" + it.id; save(); renderList(); } }));
       row.appendChild(mkCheck("i" + it.id, done, function (v) {
         if (hasSubs) it.subs.forEach(function (s) { s.done = v; }); else it.done = v;
         save(); render();
@@ -285,6 +361,10 @@
         it.subs.forEach(function (s) {
           var sr = document.createElement("div");
           sr.className = "sub-row" + (s.done ? " done" : "");
+          sr.setAttribute("data-id", s.id);
+          sr.appendChild(mkGrip("s" + s.id, s.text, sr, subs, ".sub-row",
+            function (ids) { it.subs = byIds(it.subs, ids); save(); renderList(); },
+            function (d) { if (stepIn(it.subs, s.id, d)) { gripFocus = "s" + s.id; save(); renderList(); } }));
           sr.appendChild(mkCheck("s" + s.id, s.done, function (v) { s.done = v; save(); render(); }));
           sr.appendChild(mkLabel("s" + s.id, s.text));
           sr.appendChild(mkDel(s.text, function () {
@@ -322,6 +402,11 @@
     });
     var focusEl = $("subIn");
     if (focusEl) focusEl.focus();
+    if (gripFocus) {
+      var g = document.querySelector('[data-grip="' + gripFocus + '"]');
+      if (g) g.focus();
+      gripFocus = null;
+    }
   }
 
   function renderProgress() {
